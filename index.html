@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blocky ABC 3D - V16 Klasik Hava Tycoon</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #5c940d; /* Klasik Çim Rengi */
+            color: #FFFFFF;
+            margin: 0; padding: 0;
+            user-select: none; overflow: hidden;
+        }
+
+        /* V16 ROBLOX KLASİK HUD */
+        header {
+            background: linear-gradient(180deg, #1f2226 0%, #17191c 100%);
+            padding: 12px 25px;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 3px solid #e2e8f0;
+            position: relative; z-index: 10;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        header h1 { margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: 0.5px; }
+        
+        .stats-bar {
+            background: #2d3238; padding: 10px 20px; border-radius: 8px;
+            font-weight: bold; color: #4ade80; border: 1px solid #475569;
+            font-size: 18px;
+        }
+
+        nav button {
+            background: #3b82f6; color: white; border: none;
+            padding: 10px 18px; margin-left: 10px; cursor: pointer; border-radius: 6px;
+            font-weight: bold; transition: all 0.2s;
+        }
+        nav button:hover { background: #2563eb; transform: translateY(-1px); }
+
+        .page { padding: 50px 20px; text-align: center; position: relative; z-index: 5; }
+        
+        #canvas-3d-container {
+            width: 100%; height: calc(100vh - 77px);
+            position: absolute; top: 77px; left: 0; z-index: 1; display: none;
+        }
+        #ui-overlay {
+            position: absolute; bottom: 25px; left: 50%; transform: translateX(-50%); z-index: 5;
+            background: rgba(23, 25, 28, 0.9); padding: 12px 35px; border-radius: 12px;
+            display: none; border: 1px solid #475569; text-align: center;
+        }
+        .tycoon-hud-text { font-size: 14px; color: #cbd5e1; margin: 2px 0; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>ROBLOX STYLE TYCOON V16</h1>
+        <div style="display: flex; align-items: center;">
+            <div class="stats-bar">🪙 Nakit: $<span id="global-money">100</span></div>
+            <nav><button id="btn-back" style="display: none;" onclick="goToHub()">Oyundan Çık</button></nav>
+        </div>
+    </header>
+
+    <div id="hub" class="page">
+        <h2 style="color: #ffffff; font-size: 34px; font-weight: 800; margin-bottom: 10px;">☀️ KLASİK GÜN IŞIĞI TYCOON</h2>
+        <p style="color: #e2e8f0; max-width: 600px; margin: 0 auto 35px auto;">Alp ve Baybars, siber neonlar tamamen kaldırıldı! Roblox'un o çok sevilen ferah yeşil çimli, mavi gökyüzülü ve güneşli fabrika moduna giriş yapın.</p>
+        
+        <button onclick="startTycoonV16()" style="background: #22c55e; color: white; font-size: 20px; font-weight: bold; padding: 16px 40px; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 15px rgba(34,197,94,0.4); transition: 0.2s;">
+            ▶️ OYUNU BAŞLAT (V16)
+        </button>
+    </div>
+
+    <div id="canvas-3d-container"></div>
+    <div id="ui-overlay">
+        <h3 style="margin:0; color:#22c55e; letter-spacing:0.5px;">🏡 FABRİKAM</h3>
+        <div class="tycoon-hud-text"><b>W, A, S, D</b> - Yürü | <b>SPACE</b> - Zıpla | Fare ile Sürükle - Etrafa Bak</div>
+        <div id="tycoon-guide" style="color: #3b82f6; font-weight: bold; margin-top: 4px; font-size: 14px;">Yerdeki butonların üstüne basarak fabrikanı sırayla inşa et!</div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, animationFrameId;
+        let is3DActive = false;
+        let globalMoney = 100;
+
+        // Karakter ve Fizik Değişkenleri
+        let playerMesh, swordMesh;
+        let keys = { w: false, a: false, s: false, d: false, ' ': false };
+        let playerVelocityY = 0;
+        let isGrounded = true;
+        const gravity = -0.012;
+        const jumpForce = 0.31;
+        const playerSpeed = 0.17;
+
+        // Kamera Açıları
+        let cameraAngleX = 0;
+        let isMouseDown = false;
+        let previousMousePosition = { x: 0 };
+
+        // Tycoon Nesne Listeleri
+        let tycoonButtons = [];
+        let activeDroppers = [];
+        let rawOres = []; // Bantta yürüyen maden küpleri
+
+        function updateMoney(amount) {
+            globalMoney += amount;
+            document.getElementById('global-money').innerText = globalMoney;
+        }
+
+        function goToHub() {
+            is3DActive = false;
+            cancelAnimationFrame(animationFrameId);
+            document.getElementById('hub').style.display = 'block';
+            document.getElementById('canvas-3d-container').style.display = 'none';
+            document.getElementById('ui-overlay').style.display = 'none';
+            document.getElementById('btn-back').style.display = 'none';
+        }
+
+        function startTycoonV16() {
+            document.getElementById('hub').style.display = 'none';
+            document.getElementById('canvas-3d-container').style.display = 'block';
+            document.getElementById('ui-overlay').style.display = 'block';
+            document.getElementById('btn-back').style.display = 'inline-block';
+            
+            is3DActive = true;
+            initV16Engine();
+        }
+
+        function initV16Engine() {
+            const container = document.getElementById('canvas-3d-container');
+            container.innerHTML = '';
+
+            scene = new THREE.Scene();
+            
+            // ☀️ SİBER GİTTİ, NORMAL MAVİ ROBLOX GÖKYÜZÜ GELDİ
+            scene.background = new THREE.Color(0xa5d8ff); 
+            scene.fog = new THREE.FogExp2(0xa5d8ff, 0.005); // Hafif tatlı bir açık hava sisi
+
+            camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
+
+            // ☀️ GERÇEKÇİ GÜN IŞIĞI VE GÜNEŞ (Gölge Havası)
+            const ambient = new THREE.AmbientLight(0xffffff, 0.65); // Güçlü genel aydınlatma
+            scene.add(ambient);
+            const sunLight = new THREE.DirectionalLight(0xfffaed, 0.8); // Tatlı sarımsı güneş ışığı
+            sunLight.position.set(25, 45, 15);
+            scene.add(sunLight);
+
+            tycoonButtons = []; activeDroppers = []; rawOres = [];
+
+            // 🌿 ROBLOX GREEN BASEPLATE (Yeşil Büyük Çim Zemin)
+            createV16Block(0, 0, 0, 60, 0.4, 60, 0x5c940d, 0.1, 0.9);
+
+            // 🧱 GRİ FABRİKA BETON TABANI
+            createV16Block(0, 0.2, 0, 32, 0.2, 32, 0x94a3b8, 0.2, 0.8);
+
+            // ⚙️ KLASİK GRİ YÜRÜYEN BANT (Conveyor Belt)
+            createV16Block(0, 0.4, -4, 3.5, 0.2, 22, 0x334155, 0.6, 0.4);
+            // Kırmızı Blok Satış Kutusu (Collector)
+            createV16Block(0, 0.6, 6.5, 4.5, 0.6, 2.5, 0xdc2626, 0.2, 0.8);
+
+            // 🟢 KLASİK ROBLOX TYCOON BUTONLARI (Yeşil Dokunmatik)
+            spawnV16Button(7, 0.4, -10, 50, 'dropper1', 0x22c55e);
+            spawnV16Button(-7, 0.4, -10, 120, 'dropper2', 0x22c55e);
+            spawnV16Button(12, 0.4, 2, 80, 'walls', 0x3b82f6); // Duvar butonu mavi
+            spawnV16Button(-12, 0.4, 2, 150, 'roof', 0xeab308); // Çatı butonu sarı
+
+            // 👕 ROBLOX STİLİ AVATAR (Kırmızı Tişört, Mavi Pantolon)
+            const playerGroup = new THREE.Group();
+            
+            // Gövde (Kırmızı Tişört)
+            const torso = createV16Block(0, 1.4, 0, 1.2, 1.0, 0.6, 0xdc2626);
+            // Pantolon (Mavi)
+            const legs = createV16Block(0, 0.5, 0, 1.2, 0.8, 0.6, 0x2563eb);
+            // Kafa (Klasik Roblox Sarı Ten Rengi)
+            const head = createV16Block(0, 2.2, 0, 0.7, 0.6, 0.7, 0xfde047);
+
+            playerMesh = new THREE.Group();
+            playerMesh.add(torso, legs, head);
+            playerMesh.position.set(0, 0, 10);
+            scene.add(playerMesh);
+
+            // ⚔️ KLASİK GRİ METAL ROBLOX KILICI
+            const swordGeo = new THREE.BoxGeometry(0.12, 1.8, 0.12);
+            const swordMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.2 });
+            swordMesh = new THREE.Mesh(swordGeo, swordMat);
+            swordMesh.position.set(0.9, 1.2, -0.6);
+            playerMesh.add(swordMesh);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            container.appendChild(renderer.domElement);
+
+            // Fare ile Etrafa Bakma Kontrolleri
+            container.addEventListener('mousedown', () => isMouseDown = true);
+            window.addEventListener('mouseup', () => isMouseDown = false);
+            container.addEventListener('mousemove', (e) => {
+                if (isMouseDown) {
+                    let deltaX = e.clientX - previousMousePosition.x;
+                    cameraAngleX -= deltaX * 0.007;
+                }
+                previousMousePosition = { x: e.clientX };
+            });
+
+            // Otomatik Maden Üretim Zamanlayıcısı
+            setInterval(() => {
+                if (is3DActive) {
+                    activeDroppers.forEach(drop => {
+                        spawnClassicOre(drop.x, drop.y - 1.0, drop.z);
+                    });
+                }
+            }, 1400);
+
+            animateV16Engine();
+        }
+
+        // KLASİK TYCOON BUTONU YAPICI
+        function spawnV16Button(x, y, z, cost, type, colorHex) {
+            const geo = new THREE.CylinderGeometry(1.5, 1.5, 0.2, 24);
+            const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.6 });
+            const btn = new THREE.Mesh(geo, mat);
+            btn.position.set(x, y, z);
+            btn.userData = { cost: cost, type: type, purchased: false };
+            scene.add(btn);
+            tycoonButtons.push(btn);
+        }
+
+        // BANTTA YÜRÜYEN RENKLİ PARÇACIK KÜPLERİ (Klasik Dropper Parçası)
+        function spawnClassicOre(x, y, z) {
+            const geo = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+            // Klasik parlak sarı maden küpü
+            const mat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.3, roughness: 0.2 });
+            const ore = new THREE.Mesh(geo, mat);
+            ore.position.set(x, y, z);
+            scene.add(ore);
+            rawOres.push(ore);
+        }
+
+        // STANDART KÜP OLUŞTURUCU ÇEKİRDEK
+        function createV16Block(x, y, z, w, h, d, color, metal=0.2, rough=0.7) {
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshStandardMaterial({ color: color, metalness: metal, roughness: rough });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+            return mesh;
+        }
+
+        // BUTONA BASILDIĞINDA FABRİKAYA EKLENEN KLASİK ROBLOX PARÇALARI
+        function buildClassicFactory(type) {
+            if (type === 'dropper1') {
+                // Klasik Gri Beton Jeneratör Direği ve Haznesi
+                createV16Block(7, 5, -10, 1.5, 5, 1.5, 0x64748b); // Gri Direk
+                createV16Block(3.5, 5.5, -10, 5, 1.2, 2, 0x475569); // Üst Hazne
+                activeDroppers.push({ x: 0, y: 5.5, z: -10 });
+            }
+            if (type === 'dropper2') {
+                // Sağdaki İkinci Jeneratör
+                createV16Block(-7, 5, -10, 1.5, 5, 1.5, 0x64748b);
+                createV16Block(-3.5, 5.5, -10, 5, 1.2, 2, 0x475569);
+                activeDroppers.push({ x: 0, y: 5.5, z: -10 });
+            }
+            if (type === 'walls') {
+                // Klasik Roblox Tuğlası Renginde Duvarlar (Kiremit Kahvesi)
+                createV16Block(15.5, 6, 0, 0.8, 12, 31.5, 0xb45309); // Sağ Duvar
+                createV16Block(-15.5, 6, 0, 0.8, 12, 31.5, 0xb45309); // Sol Duvar
+                createV16Block(0, 6, -15.5, 31.5, 12, 0.8, 0xb45309); // Arka Duvar
+            }
+            if (type === 'roof') {
+                // Klasik Düz Fabrika Çatısı
+                createV16Block(0, 12, 0, 31.5, 0.4, 31.5, 0x334155);
+            }
+        }
+
+        // Klavye Dinleyicileri
+        window.addEventListener('keydown', (e) => { 
+            let k = e.key.toLowerCase(); if (k in keys) keys[k] = true; 
+            if (e.key === ' ') keys[' '] = true;
+        });
+        window.addEventListener('keyup', (e) => { 
+            let k = e.key.toLowerCase(); if (k in keys) keys[k] = false; 
+            if (e.key === ' ') keys[' '] = false;
+        });
+
+        // --- HAREKET MOTORU VE RENDER DÖNGÜSÜ ---
+        function animateV16Engine() {
+            if (!is3DActive) return;
+            animationFrameId = requestAnimationFrame(animateV16Engine);
+
+            // 1. Karakter Yürüme ve Zıplama Kontrolleri
+            let mx = 0, mz = 0;
+            if (keys.w) { mx += Math.sin(cameraAngleX); mz += Math.cos(cameraAngleX); }
+            if (keys.s) { mx -= Math.sin(cameraAngleX); mz -= Math.cos(cameraAngleX); }
+            if (keys.a) { mx += Math.sin(cameraAngleX + Math.PI/2); mz += Math.cos(cameraAngleX + Math.PI/2); }
+            if (keys.d) { mx -= Math.sin(cameraAngleX + Math.PI/2); mz -= Math.cos(cameraAngleX + Math.PI/2); }
+
+            if (playerMesh) {
+                playerMesh.position.x -= mx * playerSpeed;
+                playerMesh.position.z -= mz * playerSpeed;
+
+                // Yerçekimi ve Zıplama Kuvveti
+                if (keys[' '] && isGrounded) {
+                    playerVelocityY = jumpForce;
+                    isGrounded = false;
+                }
+                playerVelocityY += gravity;
+                playerMesh.position.y += playerVelocityY;
+
+                // Çim Zemine Basma Sınırı
+                if (playerMesh.position.y <= 0) {
+                    playerMesh.position.y = 0;
+                    playerVelocityY = 0;
+                    isGrounded = true;
+                }
+
+                // --- BUTONA BASMA SİSTEMİ Kontrolü ---
+                tycoonButtons.forEach(btn => {
+                    if (!btn.userData.purchased) {
+                        let dist = playerMesh.position.distanceTo(btn.position);
+                        if (dist < 2.2) { // Karakter yeşil butona basınca
+                            let cost = btn.userData.cost;
+                            let type = btn.userData.type;
+
+                            if (globalMoney >= cost) {
+                                updateMoney(-cost);
+                                btn.userData.purchased = true;
+                                btn.position.y = -3; // Satın alınan butonu gizle
+                                buildClassicFactory(type);
+                            }
+                        }
+                    }
+                });
+
+                // Roblox Tarzı 3. Şahıs Kamera Takip Açısı
+                let dist = 14;
+                camera.position.x = playerMesh.position.x + dist * Math.sin(cameraAngleX);
+                camera.position.z = playerMesh.position.z + dist * Math.cos(cameraAngleX);
+                camera.position.y = playerMesh.position.y + 8;
+                camera.lookAt(playerMesh.position.x, playerMesh.position.y + 1.2, playerMesh.position.z);
+            }
+
+            // 2. YÜRÜYEN BANT ÜZERİNDEKİ SARI KÜPLERİN İLERLEMESİ
+            rawOres.forEach((ore, index) => {
+                ore.position.z += 0.08; // Bant üstünde ileri doğru kayma hareketi
+
+                // Kırmızı toplama kutusuna düştü mü?
+                if (ore.position.z >= 6.2) {
+                    scene.remove(ore);
+                    rawOres.splice(index, 1);
+                    updateMoney(20); // Her gelen sarı parça +$20 Nakit verir!
+                }
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            if (!is3DActive) return;
+            const container = document.getElementById('canvas-3d-container');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+    </script>
+</body>
+</html>
